@@ -93,3 +93,7 @@ release web builds succeeded, including the selected-tool circle. The full check
 TypeScript check reported an unresolved `global` in `WorkspaceScreenMedia.test.tsx`; no
 whole-tree clean check or physical iPad pass is claimed. Unrelated active edits were excluded
 from the latest hosted UI release using an isolated source snapshot.
+
+Rubber-duck changes are available at any time in Settings. There is no weekly cooldown;
+existing learners do not need to wait out a previous lock. Authentication and saving still
+require a working connection.

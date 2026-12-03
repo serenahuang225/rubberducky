@@ -1,9 +1,4 @@
-"""Persona-rule and accessibility contracts.
-
-Durable appearance/personality choices follow a server-UTC cooldown. The comfort override and
-accessibility preferences are separate, always editable, and never read or write the cooldown
-timestamps.
-"""
+"""Thinking-partner selection and independently editable accessibility contracts."""
 
 from typing import Literal, Self
 
@@ -12,7 +7,7 @@ from pydantic import ConfigDict, model_validator
 from app.schemas.common import ContractModel, UtcDatetime
 from app.schemas.learner import ComfortOverride, TutorConfiguration
 
-PERSONA_CHANGE_COOLDOWN_SECONDS = 604800
+PERSONA_CHANGE_COOLDOWN_SECONDS = 0
 
 # How the durable appearance/personality pair was affected by a request.
 PersonaOutcome = Literal["initial_selection", "changed", "no_change"]
@@ -20,12 +15,7 @@ AnimationPreference = Literal["system", "full", "reduced", "off"]
 
 
 class PersonaState(TutorConfiguration):
-    """The stored configuration plus the server's view of the seven-day rule.
-
-    ``next_change_available_at`` is the exact UTC instant a different appearance or personality
-    is accepted (equality counts); it is ``None`` once the change is available. ``outcome`` is
-    ``None`` when the state is only being read.
-    """
+    """Stored selection; legacy lock fields report immediate availability."""
 
     outcome: PersonaOutcome | None = None
     comfort_changed: bool = False

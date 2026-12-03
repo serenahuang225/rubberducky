@@ -144,3 +144,7 @@ when running multiple workers. Logging records metadata only: prompts, generated
 request bodies, headers, query strings, credentials, and media are excluded.
 The log follows work handled within HTTP requests, including work propagated into
 worker threads; standalone CLI jobs are not captured.
+
+Rubber-duck changes are available at any time in Settings. There is no weekly cooldown;
+existing learners do not need to wait out a previous lock. Authentication and saving still
+require a working connection.

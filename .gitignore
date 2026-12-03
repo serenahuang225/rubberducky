@@ -1,24 +1,63 @@
+# Private environment configuration (keep the safe template)
 .env
-.env.local
 .env.*
 !.env.example
+
+# Python environments, bytecode, packaging, and tool caches
 .venv/
-# backend/.venv may be a symlink; a trailing-slash pattern would not match it.
+venv/
+# A virtual environment may be a symlink rather than a directory.
 /backend/.venv
-node_modules/
 __pycache__/
-*.db*
-*.sqlite*
-/data/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
 .mypy_cache/
 .ruff_cache/
 .pytest_cache/
+.pytype/
+.tox/
+.nox/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+.ipynb_checkpoints/
+
+# JavaScript / Expo dependencies and generated output
+node_modules/
 .expo/
-dist/
-artifacts/
-checkpoints/
+coverage/
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
 ios/
 android/
 
-project_description.md
+# Local databases, learner data, logs, and model outputs
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+/data/
+artifacts/
+checkpoints/
+*.log
+
+# Operating system and editor temporary files
+.DS_Store
+._*
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+*~
+
+# Local-only planning and scratch files
+/project_description.md
 demos.py

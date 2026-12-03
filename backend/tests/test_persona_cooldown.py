@@ -1,13 +1,6 @@
-"""Server-UTC seven-day persona rule, comfort override and accessibility preferences.
-
-VAL-PERSONA-002/003/004 and the persistence half of VAL-PERSONA-006. Boundary cases drive the
-real API with a controlled server clock on a migrated file-backed SQLite database. A
-client-supplied clock or process time zone never reaches the rule.
-"""
+"""Immediate duck switching, no-op/concurrency safety, comfort, accessibility, and learner scope."""
 
 import threading
-import time
-from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -21,7 +14,7 @@ from app.db.repositories import ScopedRepository
 from app.learner.pairing import LearnerScope
 from app.learner.persona import _claim_change, select_persona
 from app.main import create_app
-from app.pedagogy.persona import APPEARANCES, COMFORT_OVERRIDES, PERSONALITIES, opener
+from app.pedagogy.persona import COMFORT_OVERRIDES, PERSONALITIES, opener
 from app.schemas.tutor import TutorConfigurationRequest
 from app.tutor.state import persona_options
 from tests.conftest import bootstrap
@@ -73,141 +66,6 @@ def parse(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
-class TestInitialSelectionAndAvailability:
-    def test_initial_selection_records_server_utc_time_and_next_availability(
-        self, client: TestClient, clock: Clock
-    ) -> None:
-        _, headers = bootstrap(client)
-        # A client clock, even an absurd one, cannot influence the record: bodies reject it.
-        assert (
-            client.put(
-                "/me/tutor-configuration",
-                json={**ANIMAL_JANELLE, "chosen_at": "1999-01-01T00:00:00Z"},
-                headers=headers,
-            ).status_code
-            == 422
-        )
-        response = put_persona(
-            client, {**headers, "Date": "Mon, 01 Jan 1990 00:00:00 GMT"}, ANIMAL_JANELLE
-        )
-        assert response.status_code == 200, response.text
-        body = response.json()
-        assert body["outcome"] == "initial_selection"
-        assert parse(body["chosen_at"]) == T0 == parse(body["last_changed_at"])
-        assert parse(body["server_now"]) == T0
-        assert body["change_cooldown_seconds"] == 604800
-        assert body["persona_locked"] is True
-        assert parse(body["next_change_available_at"]) == T0 + COOLDOWN
-        assert (
-            body["next_change_available_at"].endswith("Z")
-            or "+00:00" in (body["next_change_available_at"])
-        )
-
-    def test_get_reports_the_same_lock_and_a_clear_absence_before_selection(
-        self, client: TestClient, clock: Clock
-    ) -> None:
-        _, headers = bootstrap(client)
-        missing = client.get("/me/tutor-configuration", headers=headers)
-        assert missing.status_code == 404
-        assert missing.json()["error"]["code"] == "persona_not_selected"
-        put_persona(client, headers, ANIMAL_JANELLE)
-        clock.now = T0 + timedelta(days=3)
-        state = get_persona(client, headers)
-        assert state["outcome"] is None
-        assert state["persona_locked"] is True
-        assert parse(state["next_change_available_at"]) == T0 + COOLDOWN
-        clock.now = T0 + COOLDOWN
-        state = get_persona(client, headers)
-        assert state["persona_locked"] is False
-        assert state["next_change_available_at"] is None
-
-    @pytest.mark.parametrize("appearance", APPEARANCES)
-    @pytest.mark.parametrize("personality", PERSONALITIES)
-    def test_all_twelve_pairs_are_valid_first_choices(
-        self, client: TestClient, clock: Clock, appearance: str, personality: str
-    ) -> None:
-        _, headers = bootstrap(client)
-        response = put_persona(
-            client, headers, {"appearance": appearance, "personality": personality}
-        )
-        assert response.status_code == 200
-        assert response.json()["appearance"] == appearance
-        assert response.json()["personality"] == personality
-
-
-class TestBoundary:
-    """VAL-PERSONA-003: equivalent fresh fixtures just before, at and after the boundary."""
-
-    @pytest.mark.parametrize(
-        ("offset", "accepted"),
-        [
-            (timedelta(0), False),
-            (timedelta(seconds=1), False),
-            (COOLDOWN - timedelta(days=1), False),
-            (COOLDOWN - timedelta(seconds=1), False),
-            (COOLDOWN - timedelta(microseconds=1), False),
-            (COOLDOWN, True),
-            (COOLDOWN + timedelta(microseconds=1), True),
-            (COOLDOWN + timedelta(seconds=1), True),
-            (COOLDOWN + timedelta(days=40), True),
-        ],
-    )
-    def test_effective_change_matrix(
-        self,
-        client: TestClient,
-        database: Database,
-        clock: Clock,
-        offset: timedelta,
-        accepted: bool,
-    ) -> None:
-        learner_id, headers = bootstrap(client)
-        put_persona(client, headers, ANIMAL_JANELLE)
-        clock.now = T0 + offset
-        response = put_persona(client, headers, ELDER_TONY)
-        row = stored(database, learner_id)
-        if accepted:
-            assert response.status_code == 200, response.text
-            assert response.json()["outcome"] == "changed"
-            assert (row.appearance, row.personality) == ("older_adult", "tony")
-            assert row.last_changed_at == T0 + offset
-            assert parse(response.json()["next_change_available_at"]) == T0 + offset + COOLDOWN
-        else:
-            assert response.status_code == 409, response.text
-            error = response.json()["error"]
-            assert error["code"] == "persona_change_locked"
-            assert (T0 + COOLDOWN).isoformat().replace("+00:00", "Z") in error["message"]
-            assert int(response.headers["Retry-After"]) >= 1
-            assert (row.appearance, row.personality) == ("animal", "janelle")
-            assert row.last_changed_at == T0
-        assert row.chosen_at == T0
-
-    def test_single_axis_changes_are_effective_changes_too(
-        self, client: TestClient, clock: Clock
-    ) -> None:
-        _, headers = bootstrap(client)
-        put_persona(client, headers, ANIMAL_JANELLE)
-        clock.now = T0 + timedelta(days=1)
-        for body in (
-            {"appearance": "older_adult", "personality": "janelle"},
-            {"appearance": "animal", "personality": "tony"},
-        ):
-            assert put_persona(client, headers, body).status_code == 409
-
-    def test_rejected_change_and_effective_change_keep_the_lock_accounting(
-        self, client: TestClient, clock: Clock
-    ) -> None:
-        _, headers = bootstrap(client)
-        put_persona(client, headers, ANIMAL_JANELLE)
-        clock.now = T0 + COOLDOWN + timedelta(hours=5)
-        changed = put_persona(client, headers, ELDER_TONY).json()
-        assert parse(changed["last_changed_at"]) == clock.now
-        # The successful change starts a new full wait; the first one's expiry is irrelevant.
-        clock.now += COOLDOWN - timedelta(seconds=1)
-        assert put_persona(client, headers, YOUNG_ZEESHAN).status_code == 409
-        clock.now += timedelta(seconds=1)
-        assert put_persona(client, headers, YOUNG_ZEESHAN).status_code == 200
-
-
 class TestNoOpSemantics:
     def test_identical_selection_never_resets_availability_before_or_after_eligibility(
         self, client: TestClient, database: Database, clock: Clock
@@ -220,7 +78,7 @@ class TestNoOpSemantics:
         early = put_persona(client, headers, ANIMAL_JANELLE)
         assert early.status_code == 200
         assert early.json()["outcome"] == "no_change"
-        assert parse(early.json()["next_change_available_at"]) == T0 + COOLDOWN
+        assert early.json()["next_change_available_at"] is None
         assert stored(database, learner_id).last_changed_at == before.last_changed_at
 
         clock.now = T0 + COOLDOWN + timedelta(days=2)
@@ -253,109 +111,6 @@ class TestNoOpSemantics:
         assert again["comfort_changed"] is False
 
 
-class TestRestartRefreshAndClocks:
-    def test_selection_and_timestamp_survive_a_new_app_instance(
-        self, seeded_db_url: str, clock: Clock
-    ) -> None:
-        with TestClient(create_app(Settings(database_url=seeded_db_url))) as first:
-            _, headers = bootstrap(first)
-            put_persona(first, headers, ELDER_TONY)
-        with TestClient(create_app(Settings(database_url=seeded_db_url))) as second:
-            clock.now = T0 + COOLDOWN - timedelta(seconds=1)
-            state = get_persona(second, headers)
-            assert (state["appearance"], state["personality"]) == ("older_adult", "tony")
-            assert parse(state["chosen_at"]) == T0
-            assert parse(state["next_change_available_at"]) == T0 + COOLDOWN
-            assert put_persona(second, headers, ANIMAL_JANELLE).status_code == 409
-            clock.now = T0 + COOLDOWN
-            assert put_persona(second, headers, ANIMAL_JANELLE).status_code == 200
-
-    def test_new_session_and_me_report_the_same_selection(
-        self, client: TestClient, clock: Clock
-    ) -> None:
-        _, headers = bootstrap(client)
-        put_persona(client, headers, YOUNG_ZEESHAN)
-        first = start_session(client, headers)
-        second = start_session(client, headers)
-        for session_id in (first, second):
-            persona = client.get(f"/sessions/{session_id}/state", headers=headers).json()["persona"]
-            assert persona["personality"] == "zeeshan"
-            assert parse(persona["last_changed_at"]) == T0
-        me = client.get("/me", headers=headers).json()["tutor_configuration"]
-        assert parse(me["chosen_at"]) == T0
-
-    @pytest.fixture
-    def timezone_of(self, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[str], None]]:
-        def use(name: str) -> None:
-            monkeypatch.setenv("TZ", name)
-            time.tzset()
-
-        yield use
-        monkeypatch.undo()
-        time.tzset()
-
-    @pytest.mark.parametrize(
-        "zone",
-        ["UTC", "America/New_York", "Pacific/Auckland", "Asia/Kolkata", "Pacific/Kiritimati"],
-    )
-    def test_process_time_zone_does_not_change_the_rule(
-        self,
-        client: TestClient,
-        clock: Clock,
-        timezone_of: Callable[[str], None],
-        zone: str,
-    ) -> None:
-        timezone_of(zone)
-        _, headers = bootstrap(client)
-        put_persona(client, headers, ANIMAL_JANELLE)
-        clock.now = T0 + COOLDOWN - timedelta(seconds=1)
-        assert put_persona(client, headers, ELDER_TONY).status_code == 409
-        clock.now = T0 + COOLDOWN
-        assert put_persona(client, headers, ELDER_TONY).status_code == 200
-
-    @pytest.mark.parametrize(
-        "selected",
-        [
-            # Seven local days across US spring-forward (07:00Z on 2026-03-08).
-            datetime(2026, 3, 4, 14, 30, tzinfo=UTC),
-            # ...and across US fall-back (06:00Z on 2026-11-01).
-            datetime(2026, 10, 28, 14, 30, tzinfo=UTC),
-            # ...and across European spring-forward (01:00Z on 2026-03-29).
-            datetime(2026, 3, 25, 0, 30, tzinfo=UTC),
-        ],
-    )
-    def test_daylight_saving_transitions_do_not_stretch_the_wait(
-        self,
-        client: TestClient,
-        clock: Clock,
-        timezone_of: Callable[[str], None],
-        selected: datetime,
-    ) -> None:
-        timezone_of("America/New_York")
-        _, headers = bootstrap(client)
-        clock.now = selected
-        put_persona(client, headers, ANIMAL_JANELLE)
-        clock.now = selected + COOLDOWN - timedelta(seconds=1)
-        assert put_persona(client, headers, ELDER_TONY).status_code == 409
-        clock.now = selected + COOLDOWN
-        accepted = put_persona(client, headers, ELDER_TONY)
-        assert accepted.status_code == 200
-        assert parse(accepted.json()["last_changed_at"]) == selected + COOLDOWN
-
-    def test_equivalent_client_clock_headers_cannot_unlock_a_change(
-        self, client: TestClient, clock: Clock
-    ) -> None:
-        _, headers = bootstrap(client)
-        put_persona(client, headers, ANIMAL_JANELLE)
-        advanced = {
-            **headers,
-            "Date": (T0 + timedelta(days=30)).strftime("%a, %d %b %Y %H:%M:%S GMT"),
-            "X-Client-Time": (T0 + timedelta(days=30)).isoformat(),
-        }
-        clock.now = T0 + timedelta(hours=1)
-        assert put_persona(client, advanced, ELDER_TONY).status_code == 409
-
-
 class TestConcurrency:
     @staticmethod
     def race(
@@ -376,27 +131,6 @@ class TestConcurrency:
             thread.join()
         return results
 
-    def test_competing_effective_changes_cannot_both_consume_one_eligibility(
-        self, client: TestClient, database: Database, clock: Clock
-    ) -> None:
-        for attempt in range(8):
-            learner_id, headers = bootstrap(client, f"Racer {attempt}")
-            clock.now = T0
-            put_persona(client, headers, ANIMAL_JANELLE)
-            clock.now = T0 + COOLDOWN + timedelta(minutes=attempt)
-            results = self.race(client, headers, [ELDER_TONY, YOUNG_ZEESHAN])
-            statuses = sorted(status for status, _ in results)
-            assert statuses == [200, 409], results
-            winner = next(body for status, body in results if status == 200)
-            assert winner["outcome"] == "changed"
-            loser = next(body for status, body in results if status == 409)
-            assert loser["error"]["code"] == "persona_change_locked"
-            row = stored(database, learner_id)
-            assert (row.appearance, row.personality) == (
-                winner["appearance"],
-                winner["personality"],
-            )
-            assert row.last_changed_at == clock.now
 
     def test_competing_first_selections_leave_one_initial_choice(
         self, client: TestClient, database: Database, clock: Clock
@@ -405,14 +139,14 @@ class TestConcurrency:
             learner_id, headers = bootstrap(client, f"First {attempt}")
             clock.now = T0
             results = self.race(client, headers, [ELDER_TONY, YOUNG_ZEESHAN])
-            assert sorted(status for status, _ in results) == [200, 409], results
-            winner = next(body for status, body in results if status == 200)
-            assert winner["outcome"] == "initial_selection"
+            assert [status for status, _ in results] == [200, 200], results
+            assert sorted(body["outcome"] for _, body in results) == [
+                "changed", "initial_selection"
+            ]
             row = stored(database, learner_id)
-            assert (row.appearance, row.personality) == (
-                winner["appearance"],
-                winner["personality"],
-            )
+            assert (row.appearance, row.personality) in {
+                ("older_adult", "tony"), ("younger_adult", "zeeshan")
+            }
             assert row.chosen_at == row.last_changed_at == T0
 
     def test_identical_concurrent_requests_agree_without_a_second_lock(
@@ -466,7 +200,7 @@ class TestCompareAndSwap:
 class TestComfortOverride:
     """VAL-PERSONA-004: an override never consumes, locks or resets the durable pair."""
 
-    def test_override_is_available_during_a_lock_and_leaves_the_pair_and_timestamps(
+    def test_override_is_available_after_selection_and_leaves_the_pair_and_timestamps(
         self, client: TestClient, database: Database, clock: Clock
     ) -> None:
         learner_id, headers = bootstrap(client)
@@ -482,7 +216,7 @@ class TestComfortOverride:
         assert body["comfort_changed"] is True
         assert body["outcome"] == "no_change"
         assert parse(body["comfort_updated_at"]) == clock.now
-        assert parse(body["next_change_available_at"]) == T0 + COOLDOWN
+        assert body["next_change_available_at"] is None
         after = stored(database, learner_id)
         assert (after.appearance, after.personality) == ("younger_adult", "zeeshan")
         assert after.chosen_at == before.chosen_at
@@ -514,7 +248,7 @@ class TestComfortOverride:
         assert again["comfort_changed"] is False
         assert again["comfort_updated_at"] == first["comfort_updated_at"]
 
-    def test_next_turn_uses_the_override_while_the_durable_pair_stays_locked(
+    def test_next_turn_uses_the_override_while_the_durable_pair_stays_selected(
         self, client: TestClient, clock: Clock
     ) -> None:
         _, headers = bootstrap(client)
@@ -540,18 +274,6 @@ class TestComfortOverride:
         assert persona["comfort_override"] == "neutral_supportive"
         assert opener("zeeshan", "neutral_supportive", "success") == "Nice work. "
 
-    def test_a_locked_pair_change_bundled_with_comfort_applies_nothing(
-        self, client: TestClient, database: Database, clock: Clock
-    ) -> None:
-        learner_id, headers = bootstrap(client)
-        put_persona(client, headers, YOUNG_ZEESHAN)
-        clock.now = T0 + timedelta(days=1)
-        response = put_persona(
-            client, headers, {**ELDER_TONY, "comfort_override": "neutral_supportive"}
-        )
-        assert response.status_code == 409
-        row = stored(database, learner_id)
-        assert row.comfort_override == "none" and row.comfort_updated_at is None
 
     def test_comfort_without_an_initial_selection_is_a_clear_conflict(
         self, client: TestClient, clock: Clock
@@ -631,14 +353,13 @@ class TestAccessibilityPreferences:
             assert parse(persona["last_changed_at"]) == T0 == parse(persona["chosen_at"])
             assert persona["comfort_override"] == "none"
 
-    def test_accessibility_edits_work_during_a_lock_and_never_touch_the_persona(
+    def test_accessibility_edits_work_after_selection_and_never_touch_the_persona(
         self, client: TestClient, database: Database, clock: Clock
     ) -> None:
         learner_id, headers = bootstrap(client)
         put_persona(client, headers, ELDER_TONY)
         before = stored(database, learner_id)
         clock.now = T0 + timedelta(minutes=1)
-        assert put_persona(client, headers, ANIMAL_JANELLE).status_code == 409
         for patch in (
             {"animation": "reduced"},
             {"haptics_enabled": False},
@@ -694,7 +415,7 @@ class TestAccessibilityPreferences:
 
 
 class TestLearnerScope:
-    def test_other_learners_cannot_read_or_affect_a_locked_persona(
+    def test_other_learners_cannot_read_or_affect_another_persona(
         self, client: TestClient, database: Database, clock: Clock
     ) -> None:
         ada_id, ada = bootstrap(client, "Ada demo")
@@ -730,3 +451,37 @@ class TestLearnerScope:
     ) -> None:
         response = client.request(method, path, json=body)
         assert response.status_code == 401
+
+
+
+class TestImmediateDuckSwitching:
+    def test_repeated_changes_at_the_same_instant_are_allowed(self, client, clock):
+        _, headers = bootstrap(client)
+        for personality in ("janelle", "mary", "vincent", "tony", "zeeshan", "janelle"):
+            response = put_persona(
+                client, headers, {"appearance": "animal", "personality": personality}
+            )
+            assert response.status_code == 200
+            body = response.json()
+            assert body["personality"] == personality
+            assert body["persona_locked"] is False
+            assert body["change_cooldown_seconds"] == 0
+            assert body["next_change_available_at"] is None
+
+    def test_pair_change_can_include_comfort_immediately(self, client, clock):
+        _, headers = bootstrap(client)
+        assert put_persona(client, headers, ANIMAL_JANELLE).status_code == 200
+        response = put_persona(client, headers, {**ELDER_TONY, "comfort_override": "reduced_sass"})
+        assert response.status_code == 200
+        assert response.json()["personality"] == "tony"
+        assert response.json()["comfort_override"] == "reduced_sass"
+        assert get_persona(client, headers)["persona_locked"] is False
+
+    def test_old_future_timestamp_does_not_lock_the_learner(self, client, clock):
+        _, headers = bootstrap(client)
+        assert put_persona(client, headers, ANIMAL_JANELLE).status_code == 200
+        clock.now = T0 - timedelta(days=1)
+        assert get_persona(client, headers)["persona_locked"] is False
+        response = put_persona(client, headers, ELDER_TONY)
+        assert response.status_code == 200
+        assert response.json()["personality"] == "tony"

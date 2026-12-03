@@ -75,7 +75,6 @@ Scoring fictional replay cases does not train a model or establish improved lear
 - [Deployment guide](deploy/chalk/README.md): Chalk service, secrets, persistence, and shutdown.
 - [Experiments](docs/experiments.md): reproducible offline commands and historical smoke results.
 - [Remaining work](docs/agent-handoff/README.md): integration gaps and verification boundaries.
-- [Product scope](project_description.md): intended experience and architectural boundaries.
 - `AGENTS.md` and `.agents/`: Chalk development guidance and skills; not runtime app code.
 
 ## Local setup
@@ -86,6 +85,7 @@ Use Python **3.12** and Node **22**. Run these commands from the repository root
 python3.12 -m venv backend/.venv
 backend/.venv/bin/python -m pip install --require-hashes -r backend/requirements.lock
 npm --prefix frontend ci
+cp .env.example .env.local
 ```
 
 `backend/requirements.lock` targets macOS arm64/CPython 3.12. On another platform use the
@@ -94,7 +94,7 @@ packages are large; installation does not download pretrained weights. The root 
 project and `.venv` belong to the separate Chalk scaffold; do not mix them with `backend/.venv`.
 
 The backend reads process variables. To opt into a private file, set `TUTOR_ENV_FILE` to its
-absolute path. It never automatically reads the repository-root `.env`. See `.env.example`.
+absolute path. It never automatically reads the repository-root `.env`. See [`.env.example`](.env.example).
 Do not place secrets in `EXPO_PUBLIC_*`; those values are compiled into the client.
 
 For local Claude, set these privately:
@@ -175,3 +175,25 @@ working-tree edits. No new full-suite or physical iPad pass is claimed by this d
 Live checks confirmed the two entry options, a scripted turn, protected Claude configuration,
 a committed own-question Claude turn before subsequent UI releases, and delivery of the latest
 UI bundles. API/build evidence does not establish physical iPad/Pencil behavior or learning gains.
+
+Rubber-duck changes are available at any time in Settings. There is no weekly cooldown;
+existing learners do not need to wait out a previous lock. Authentication and saving still
+require a working connection.
+
+
+## Contributing
+
+Start with the mock provider and fictional learner data; no API key is needed for local
+scripted practice. Keep changes focused and run the relevant commands in Verification
+before opening a pull request. Include setup changes and any integration limitations in
+the pull request description.
+
+Commit dependency manifests and lockfiles. Keep private `.env` files, learner databases,
+logs, generated builds, and model artifacts out of Git; `.gitignore` covers these local
+outputs. The checked-in `.env.example` contains configuration names and safe defaults.
+Never add credentials to `EXPO_PUBLIC_*` variables, which are visible in the client bundle.
+
+## License
+
+No license has been selected for this repository. Add a license before distributing it
+under open-source terms.

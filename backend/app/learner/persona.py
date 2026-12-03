@@ -1,12 +1,4 @@
-"""Durable persona rule: server-UTC seven-day wait, comfort override and accessibility edits.
-
-Only an *effective* change of appearance or personality is limited. The first selection and an
-identical re-selection never start or restart the wait, and the comfort override and
-accessibility preferences are stored apart from the durable pair so they can always be edited.
-
-The wait is measured as a fixed 604800 seconds between UTC instants taken from the server
-clock, never calendar days in some local zone and never a client-supplied time.
-"""
+"""Learner-selected thinking partners; changes are immediate and remain learner-scoped."""
 
 from datetime import datetime, timedelta
 from typing import cast
@@ -41,7 +33,7 @@ _ACCESSIBILITY_FIELDS = (
 
 
 class PersonaLockedError(Exception):
-    """A different appearance or personality is not yet allowed."""
+    """Legacy error type retained for older API integrations; new choices never raise it."""
 
     def __init__(self, next_change_available_at: datetime) -> None:
         super().__init__("persona change locked")
@@ -72,16 +64,14 @@ def _state(
     outcome: PersonaOutcome | None,
     comfort_changed: bool,
 ) -> PersonaState:
-    available = next_change_available_at(row.last_changed_at)
-    locked = now < available
     config = TutorConfiguration.model_validate(row)
     return PersonaState(
         **config.model_dump(),
         outcome=outcome,
         comfort_changed=comfort_changed,
         server_now=now,
-        persona_locked=locked,
-        next_change_available_at=available if locked else None,
+        persona_locked=False,
+        next_change_available_at=None,
     )
 
 
@@ -108,17 +98,16 @@ def _claim_change(
     body: TutorConfigurationRequest,
     now: datetime,
 ) -> bool:
-    """Compare-and-swap the durable pair; exactly one competing request can succeed.
+    """Apply the selection only to the learner row and timestamp we observed.
 
-    The statement re-checks eligibility and the timestamp it observed, so a concurrent winner
-    that already restarted the wait makes this update match nothing.
+    The statement re-checks the timestamp it observed before applying the new selection.
+    There is no waiting-period eligibility condition.
     """
     result = repo.db.execute(
         update(TutorConfigurationRow)
         .where(
             TutorConfigurationRow.learner_id == repo.learner_id,
             TutorConfigurationRow.last_changed_at == row.last_changed_at,
-            TutorConfigurationRow.last_changed_at <= now - PERSONA_CHANGE_COOLDOWN,
         )
         .values(
             appearance=body.appearance,
@@ -167,9 +156,6 @@ def select_persona(
         if (row.appearance, row.personality) == (body.appearance, body.personality):
             outcome = "no_change"
         else:
-            available = next_change_available_at(row.last_changed_at)
-            if now < available:
-                raise PersonaLockedError(available)
             if not _claim_change(repo, row, body, now):
                 continue
             outcome = "changed"

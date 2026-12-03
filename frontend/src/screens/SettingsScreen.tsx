@@ -1,5 +1,5 @@
 /**
- * Settings: which rubber duck teaches (server seven-day rule), comfort (always immediate),
+ * Settings: which rubber duck thinks with you (change anytime), comfort (always immediate),
  * and motion, sound, haptics, text-only and caption preferences (always immediate).
  *
  * The lock is whatever the server reports; this screen only renders the server's UTC instant
@@ -24,7 +24,7 @@ import type { MotionMode } from "../feedback/preferences";
 import { RadioCard, ToggleRow } from "../components/ChoiceControls";
 import { DuckPortrait } from "../components/DuckPortrait";
 import { ScreenFrame } from "../components/ScreenFrame";
-import { describeAvailability, formatInstant } from "../persona/availability";
+import { formatInstant } from "../persona/availability";
 import type { LearnerSettings } from "../state/useLearnerSettings";
 
 import { PERSONALITY_INFO } from "./OnboardingScreen";
@@ -129,19 +129,13 @@ export function SettingsScreen({
 
   useEffect(() => {
     void refresh();
-    // Re-read the server's lock state each time this screen opens.
+    // Refresh the stored partner each time this screen opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const storedPersonality = persona?.personality ?? null;
-  const availability =
-    persona === null
-      ? null
-      : describeAvailability(persona, { timeZone, locale });
-  // Duck switching follows the normal server availability rule.
-  const duckChangesPaused = false;
-  const locked = duckChangesPaused || (availability?.locked ?? true);
-  // A pick is only shown while the server allows a change; otherwise the stored duck is.
+  // A loaded learner may switch partners immediately, even if an older response says locked.
+  const locked = persona === null;
   const personality = locked
     ? storedPersonality
     : (pickedPersonality ?? storedPersonality);
@@ -179,7 +173,7 @@ export function SettingsScreen({
 
       <View style={[styles.section, sectionCard]}>
         <Text accessibilityRole="header" style={[styles.sectionTitle, text]}>
-          Your tutor
+          Your thinking partner
         </Text>
         {persona === null ? (
           <Text style={[styles.note, muted]}>
@@ -195,7 +189,7 @@ export function SettingsScreen({
               accessibilityLiveRegion="polite"
               style={[styles.note, locked ? text : muted]}
             >
-              {duckChangesPaused ? "Tutor changes are paused for this demo." : availability?.summary}
+              Change your rubber duck whenever you like.
             </Text>
             <Text style={[styles.groupLabel, text]}>Rubber duck</Text>
             <View
@@ -238,13 +232,7 @@ export function SettingsScreen({
               testID="settings-save-persona"
               accessibilityRole="button"
               accessibilityLabel="Save rubber duck"
-              accessibilityHint={
-                duckChangesPaused
-                  ? "Tutor changes are paused for this demo"
-                  : locked
-                  ? "Unavailable until the time shown above"
-                  : "Uses up this week’s duck change"
-              }
+              accessibilityHint="Switch to the selected thinking partner"
               accessibilityState={{ disabled: !canSave }}
               aria-disabled={!canSave}
               disabled={!canSave}

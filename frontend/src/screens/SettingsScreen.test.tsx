@@ -62,11 +62,11 @@ describe("SettingsScreen", () => {
     expect(settings.refresh).toHaveBeenCalledTimes(1);
   });
 
-  it("explains the server lock and keeps comfort and accessibility enabled", () => {
+  it("allows changing the duck despite a legacy lock and keeps comfort and accessibility enabled", () => {
     const settings = makeSettings();
     renderSettings(settings);
     const availability = screen.getByTestId("persona-availability");
-    expect(availability).toHaveTextContent(/2026-10-17 12:30 UTC/);
+    expect(availability).toHaveTextContent(/change your rubber duck whenever/i);
 
     expect(screen.queryByText("Sunny the duck")).toBeNull();
     expect(screen.queryByText("Rowan")).toBeNull();
@@ -75,7 +75,7 @@ describe("SettingsScreen", () => {
       expect(
         screen.getByTestId(`settings-personality-${option}`).props
           .accessibilityState.disabled,
-      ).toBe(true);
+      ).toBe(false);
     }
     expect(
       screen.getByTestId("settings-save-persona").props.accessibilityState
@@ -166,13 +166,13 @@ describe("SettingsScreen", () => {
     });
   });
 
-  it("allows duck switching when the weekly lock is open", () => {
+  it("saves a changed rubber duck immediately", () => {
     const settings = makeSettings({
       persona: personaStateSchema.parse(PERSONA_STATE_OPEN),
     });
     renderSettings(settings);
     expect(screen.getByTestId("persona-availability")).toHaveTextContent(
-      /can change now/i,
+      /change your rubber duck whenever/i,
     );
     expect(
       screen.getByTestId("settings-save-persona").props.accessibilityState

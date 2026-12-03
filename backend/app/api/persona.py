@@ -1,6 +1,6 @@
 """Persona rule, comfort override and accessibility preferences (all own-learner routes).
 
-Appearance/personality changes follow the server-UTC seven-day rule. Comfort and
+Appearance/personality changes are available immediately. Comfort and
 accessibility edits are never locked and never touch the persona timestamps. All times come
 from the server clock; nothing the client sends can move them.
 """
@@ -38,7 +38,7 @@ def _not_selected() -> ApiError:
     "/me/tutor-configuration",
     response_model=PersonaState,
     responses=_ERRORS,
-    summary="Own persona with the server's seven-day lock state and next change time",
+    summary="Own thinking-partner selection and immediate change availability",
 )
 def get_tutor_configuration(repo: ScopedRepo) -> PersonaState:
     try:
@@ -51,12 +51,10 @@ def get_tutor_configuration(repo: ScopedRepo) -> PersonaState:
     "/me/tutor-configuration",
     response_model=PersonaState,
     responses=_ERRORS,
-    summary="Choose or change the persona; a different pair waits 604800 seconds (server UTC)",
+    summary="Choose or change the thinking partner at any time",
 )
 def put_tutor_configuration(body: TutorConfigurationRequest, repo: ScopedRepo) -> PersonaState:
-    """First selection records server time. An identical pair is a no-op that never resets the
-    wait. A different pair before eligibility is a 409 `persona_change_locked` that writes
-    nothing (including a bundled comfort override)."""
+    """Select a thinking partner immediately; identical choices are no-ops."""
     now = utc_now()
     try:
         result = rules.select_persona(repo, body, now)
